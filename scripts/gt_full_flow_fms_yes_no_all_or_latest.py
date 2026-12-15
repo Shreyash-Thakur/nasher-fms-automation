@@ -2346,7 +2346,8 @@ NEW_LINES_FOR_EXISTING_GTS_MAX = 300
 # closes the line like "Cancelled" (no refresh / fill of a returned invoice's line).
 # 16-Nov-2026: + "head office (ho)" - Head Office (H01) lines are marked in AJ by GeneralTrade_FMS GtHoMark.js and hidden from the
 # dashboards; the nightly job leaves such a line exactly as marked (never fills / overwrites it).
-CLOSED_MARKERS = {"cancelled", "virtual invoice", "out of stock", "oos", "rtv", "head office (ho)"}
+# 15-Dec-2026: + "closed" (HO lines closed by GeneralTrade_FMS HoAutoClose.js; every blank cell of the line then says "Closed").
+CLOSED_MARKERS = {"cancelled", "virtual invoice", "out of stock", "oos", "rtv", "head office (ho)", "closed"}
 
 # Output columns in which a closed marker is looked for: J (Order Quantity) and P:AW.
 _P_INDEX = OUTPUT_COLUMNS.index("Order No")

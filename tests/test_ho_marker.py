@@ -38,3 +38,21 @@ def test_pod_never_turns_ho_into_delivered(pod, monkeypatch):
     row[pod.COL_AJ - 1] = "Head Office (HO)"
     *_, updates = pod.build_sheet_update_requests([row])
     assert updates == []
+
+
+def test_closed_ho_row_with_filler_is_never_written_or_read_as_invoiced(ff, pod, make, monkeypatch):
+    """2026-12-15: a closed HO line has AJ "Closed" and "Closed" in every blank cell (ops request)."""
+    assert ff.row_is_closed({"Order Delivery Status": "Closed"}) is True
+    rows = [{"GT Number": "GT1", "Vinculum SKU": "S", "Order No": "N461001", "Order Delivery Status": "Closed"}]
+    sales = [{"Order No": "N461001", "ExtOrderNo": "GT1", "SKU Code": "S", "Invoice No": "I/1"}]
+    writes, _ = make.plan(rows, sales)
+    assert writes == []
+    row = [""] * 49
+    row[pod.COL_GT - 1], row[pod.COL_ORDER - 1] = "GT1", "N461001"
+    for c in (pod.COL_AJ, pod.COL_AP, pod.COL_AU, pod.COL_AV, pod.COL_AW):
+        row[c - 1] = "Closed"
+    assert pod.row_is_cancelled(row) is True
+    assert pod._has_evidence(row, pod.COL_AW) is False
+    monkeypatch.setattr(pod, "pod_index", {})
+    *_, updates = pod.build_sheet_update_requests([row])
+    assert updates == []

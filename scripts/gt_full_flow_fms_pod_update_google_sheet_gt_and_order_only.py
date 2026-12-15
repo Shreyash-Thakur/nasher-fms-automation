@@ -1024,7 +1024,8 @@ def is_blank_value(value):
 # "RTV" (Return to Vendor) in the POD Update Sheet."). Without it a matched POD
 # overwrote AJ "RTV" with "Delivered" and filled AP / AU / AV.
 # 16-Nov-2026: + "head office (ho)" (GeneralTrade_FMS GtHoMark.js marks Head Office lines in AJ; a POD never turns them back).
-CLOSED_MARKERS = {"cancelled", "virtual invoice", "out of stock", "oos", "rtv", "head office (ho)"}
+# 15-Dec-2026: + "closed" (HO lines closed by GeneralTrade_FMS HoAutoClose.js; every blank cell of the line then says "Closed").
+CLOSED_MARKERS = {"cancelled", "virtual invoice", "out of stock", "oos", "rtv", "head office (ho)", "closed"}
 CLOSED_MARKER_COLUMNS = [COL_GT] + list(range(COL_ORDER, COL_AW + 1))   # C, P:AW
 
 
