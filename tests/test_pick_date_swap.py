@@ -177,6 +177,16 @@ class _Recorder:
         return call
 
 
+@pytest.fixture(autouse=True)
+def _fixed_today(rp, monkeypatch):
+    """07-Dec-2026 must stay a future date for main(); the real calendar passed it on 7-Dec-2026."""
+    class _Date(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 11, 11)
+    monkeypatch.setattr(rp, "date", _Date)
+
+
 def test_dry_run_writes_nothing(rp, monkeypatch, tmp_path):
     fake = _Recorder([_row(rp, "2026-07-10 19:04:09", None, "2026-12-07 14:48")])
     monkeypatch.setattr(rp, "connect", lambda sa: fake)
