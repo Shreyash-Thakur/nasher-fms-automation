@@ -50,6 +50,7 @@ INITIAL_RETRY_SECONDS = 2
 # ------------------------------------------------------------
 
 COL_FORM_RECEIVED = 1       # A
+COL_DELIVERY_STATUS = 36    # AJ = Order Delivery Status
 
 
 # ------------------------------------------------------------
@@ -431,6 +432,30 @@ def chain_basis(actual_dt, planned_dt):
     recorded, else this stage's Planned (so AF / AK / AO are still filled
     when AB / AG / AL are blank)."""
     return actual_dt if actual_dt is not None else planned_dt
+
+
+# Orders planned without a pick date (2026-12-31): they are finished, or never picked in Vinculum (Head Office).
+# An OPEN order is not here on purpose: its dates would be a guess that changes when the pick date arrives.
+PLAN_WITHOUT_PICK_STATUSES = {"delivered", "head office (ho)"}
+
+
+def plan_basis(row_values, actual_X, planned_W, holidays):
+    """(date AA..AO are planned from, fixed) - normally (X, False).
+
+    X blank on a Delivered / Head Office row: the planned pick date W, fixed = True.
+    fixed also stays True when X arrives later (AA is still W + 30m): the dates on the
+    sheet never move, and Status is measured against the Planned date people see.
+    """
+    base_W = to_datetime(get_value(row_values, COL_W)) or planned_W
+    if base_W is not None:
+        cell_AA = to_datetime(get_value(row_values, COL_AA))
+        if cell_AA is not None and cell_AA == add_time_skip_holidays(
+                base_W, timedelta(minutes=30), holidays):
+            return base_W, True
+        if actual_X is None and cell_AA is None and get_value(
+                row_values, COL_DELIVERY_STATUS).lower() in PLAN_WITHOUT_PICK_STATUSES:
+            return base_W, True
+    return actual_X, False
 
 
 # ============================================================
@@ -947,6 +972,9 @@ def process_row(row_values, row, holidays, updates, format_requests, sheet_id):
             AA = X + 30m, AF = (AB or AA) + 6h, AK = (AG or AF) + 30m,
             AO = (AL or AK) + 24h.
 
+    2026-12-31: a Delivered / Head Office row without a pick date (X) is planned from W
+    instead of X, once, and those dates never move (plan_basis). An open row waits for X.
+
     Alerts: this script sends NO e-mail / chat alerts and its red cell
     formatting is disabled (format_requests stays empty). The only "alert"
     it produces is the Status text ("Delay"), and that is written only from
@@ -969,6 +997,7 @@ def process_row(row_values, row, holidays, updates, format_requests, sheet_id):
 
     # STAGE 2: W = S + 24h ; X = Actual (pick, from Vinculum Pick Pack)
     actual_S = to_datetime(get_value(row_values, COL_S))
+    planned_W = None
     if actual_S is not None:
         planned_W = add_time_skip_holidays(actual_S, timedelta(hours=24), holidays)
         process_stage(
@@ -980,10 +1009,15 @@ def process_row(row_values, row, holidays, updates, format_requests, sheet_id):
     actual_X = to_datetime(get_value(row_values, COL_X))
     planned_AK = None
     actual_AL = None
+    basis, fixed = plan_basis(row_values, actual_X, planned_W, holidays)
 
-    if actual_X is not None:
+    def shown(col, planned):
+        """On a fixed row the Planned date already on the sheet counts, else the computed one."""
+        return (to_datetime(get_value(row_values, col)) if fixed else None) or planned
+
+    if basis is not None:
         # STAGE 3: AA = X + 30m ; AB = courier Actual
-        planned_AA = add_time_skip_holidays(actual_X, timedelta(minutes=30), holidays)
+        planned_AA = shown(COL_AA, add_time_skip_holidays(basis, timedelta(minutes=30), holidays))
         actual_AB = resolve_stage_actual(row_values, COL_AB)
         process_stage(
             row_values, row, COL_AA, COL_AB, COL_AC, COL_AD, planned_AA,
@@ -991,8 +1025,8 @@ def process_row(row_values, row, holidays, updates, format_requests, sheet_id):
         out["AA"] = 1
 
         # STAGE 4: AF = (AB or AA) + 6h ; AG = label Actual
-        planned_AF = add_time_skip_holidays(
-            chain_basis(actual_AB, planned_AA), timedelta(hours=6), holidays)
+        planned_AF = shown(COL_AF, add_time_skip_holidays(
+            chain_basis(actual_AB, planned_AA), timedelta(hours=6), holidays))
         actual_AG = resolve_stage_actual(row_values, COL_AG)
         process_stage(
             row_values, row, COL_AF, COL_AG, COL_AH, COL_AI, planned_AF,
@@ -1000,8 +1034,8 @@ def process_row(row_values, row, holidays, updates, format_requests, sheet_id):
         out["AF"] = 1
 
         # STAGE 5: AK = (AG or AF) + 30m ; AL = dispatch Actual
-        planned_AK = add_time_skip_holidays(
-            chain_basis(actual_AG, planned_AF), timedelta(minutes=30), holidays)
+        planned_AK = shown(COL_AK, add_time_skip_holidays(
+            chain_basis(actual_AG, planned_AF), timedelta(minutes=30), holidays))
         actual_AL = resolve_stage_actual(row_values, COL_AL)
         process_stage(
             row_values, row, COL_AK, COL_AL, COL_AM, COL_AN, planned_AK,
@@ -1010,8 +1044,12 @@ def process_row(row_values, row, holidays, updates, format_requests, sheet_id):
 
     # STAGE 6: AO = (AL or AK) + 24h ; AP = POD date (real, from the POD step).
     # X blank + POD date present: AO from S (else A), see stage6_planned.
-    planned_AO, ao_basis = stage6_planned(row_values, actual_AL, holidays, planned_AK)
+    pod_without_pick = actual_X is None and to_datetime(get_value(row_values, COL_AP)) is not None
+    planned_AO, ao_basis = stage6_planned(
+        row_values, None if pod_without_pick else actual_AL, holidays,
+        None if pod_without_pick else planned_AK)
     if planned_AO is not None:
+        planned_AO = shown(COL_AO, planned_AO)
         process_stage(
             row_values, row, COL_AO, COL_AP, COL_AQ, COL_AR, planned_AO,
             updates, format_requests, sheet_id)
